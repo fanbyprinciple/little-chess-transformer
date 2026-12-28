@@ -116,7 +116,7 @@
         <li><a href="#board-input">Showing it the board</a></li>
         <li><a href="#layers">Watching a choice form</a></li>
         <li><a href="#work">Attention does less than you would think</a></li>
-        <li><a href="#attacks">It works out what is under attack</a></li>
+        <li><a href="#attacks">A finding that did not survive</a></li>
         <li><a href="#params">Where 7.7 million numbers live</a></li>
         <li><a href="#failed">What did not work</a></li>
         <li><a href="#yours">Train your own</a></li>
@@ -132,7 +132,7 @@
           <ol class="tape" id="tape"></ol>
           <figcaption id="gloss" aria-live="off">The sequence the model is reading on the board right now. Point at a token for its meaning and its place in the vocabulary.</figcaption>
         </figure>
-        <p>The training text is the <a href="https://database.nikonoel.fr/">Lichess Elite Database</a>, July to September 2025: games where one player is rated 2400 or more and the other at least 2200. That came to 861,221 games, with 5% held back for testing. The model reads the moves so far and returns a probability for every move it knows. This page keeps the legal ones and picks from those. That legality filter is the only chess rule in the whole system.</p>
+        <p>The training text is the <a href="https://database.nikonoel.fr/">Lichess Elite Database</a>, July to September 2025: games where one player is rated 2500 or more and the other at least 2300. That came to 861,221 games, with 5% held back for testing. The model reads the moves so far and returns a probability for every move it knows. This page keeps the legal ones and picks from those. That legality filter is the only chess rule in the whole system.</p>
       </section>
 
       <section id="board-input">
@@ -169,19 +169,31 @@
         <figure>
           <table class="data bars">
             <thead><tr><th scope="col">Block</th><th scope="col">Attention off</th><th scope="col">MLP off</th></tr></thead>
-            <tbody><tr><th scope="row">1</th><td><i class="k" style="width:1.6%"></i><span>+0.023</span></td><td><i class="k" style="width:100.0%"></i><span>+1.437</span></td></tr><tr><th scope="row">2</th><td><i class="k" style="width:1.4%"></i><span>+0.020</span></td><td><i class="k" style="width:8.5%"></i><span>+0.122</span></td></tr><tr><th scope="row">3</th><td><i class="k" style="width:1.5%"></i><span>+0.022</span></td><td><i class="k" style="width:7.7%"></i><span>+0.111</span></td></tr><tr><th scope="row">4</th><td><i class="k" style="width:1.0%"></i><span>+0.015</span></td><td><i class="k" style="width:8.9%"></i><span>+0.128</span></td></tr><tr><th scope="row">5</th><td><i class="k" style="width:1.0%"></i><span>+0.014</span></td><td><i class="k" style="width:13.8%"></i><span>+0.198</span></td></tr><tr><th scope="row">6</th><td><i class="k" style="width:1.1%"></i><span>+0.016</span></td><td><i class="k" style="width:18.9%"></i><span>+0.272</span></td></tr></tbody>
+            <tbody><tr><th scope="row">1</th><td><i class="k" style="--v:0.0160"></i><span>+0.023</span></td><td><i class="k" style="--v:1.0000"></i><span>+1.437</span></td></tr><tr><th scope="row">2</th><td><i class="k" style="--v:0.0140"></i><span>+0.020</span></td><td><i class="k" style="--v:0.0850"></i><span>+0.122</span></td></tr><tr><th scope="row">3</th><td><i class="k" style="--v:0.0150"></i><span>+0.022</span></td><td><i class="k" style="--v:0.0770"></i><span>+0.111</span></td></tr><tr><th scope="row">4</th><td><i class="k" style="--v:0.0100"></i><span>+0.015</span></td><td><i class="k" style="--v:0.0890"></i><span>+0.128</span></td></tr><tr><th scope="row">5</th><td><i class="k" style="--v:0.0100"></i><span>+0.014</span></td><td><i class="k" style="--v:0.1380"></i><span>+0.198</span></td></tr><tr><th scope="row">6</th><td><i class="k" style="--v:0.0110"></i><span>+0.016</span></td><td><i class="k" style="--v:0.1890"></i><span>+0.272</span></td></tr></tbody>
           </table>
-          <figcaption>Increase in loss when one part is zeroed; the intact model scores 1.985. Measured on 40 games that probably overlap the training data, so compare the bars with each other rather than trusting the absolute values.</figcaption>
+          <figcaption>Increase in loss when one part is zeroed; the intact model scores 1.985. Measured on 40 games that probably overlap the training data, so compare the bars with each other rather than trusting the absolute values. All bars share one scale.</figcaption>
         </figure>
         <p>Switching off attention in all six blocks at once costs 0.255, and accuracy falls from 42.7% to 38.4%. Switching off only the first MLP costs 1.437. A likely reason is the board input: when the whole position is handed over at every move, there is little left to look up in the past.</p>
         <p>That is worth remembering when you look at the red discs. They show where a head reads from. They do not show that what it read mattered.</p>
       </section>
 
       <section id="attacks">
-        <h3>It works out what is under attack</h3>
-        <p>The model is told where the pieces are and never what they threaten. Does it work that out anyway? We took its internal vector in 1,200 positions and fitted the simplest possible classifier, a straight line, to answer one question per square: is this attacked by the opponent? Then we tested it on 300 positions it had not seen.</p>
-        <p>Read from block 2, the answer is right for 86.6% of squares. Always guessing the more common answer gets 59.0%. The information is there, laid out plainly enough for a linear probe to find, although nobody asked for it.</p>
-        <p>The same test for “is the side to move ahead in material?” found nothing: 89.3%, exactly what guessing gets. A probe only finds what is stored in a simple form, so this does not prove the model is unaware of material. It does show that the method can come back empty.</p>
+        <h3>A finding that did not survive</h3>
+        <p>The model is told where the pieces are and never what they threaten. Does it work that out anyway? We took its internal vector in 1,200 positions and fitted a linear probe, one of the simplest classifiers there is, to answer one question per square: does the opponent attack it? Then we tested the probe on 300 other positions.</p>
+        <p>Read from block 2, it was right for 86.6% of squares, against 59.0% for always guessing the more common answer. For a while we took that as proof that the model computes attacks for itself. Then we ran the comparison that should have come first, and gave the same probe nothing but the board.</p>
+        <figure>
+          <table class="data two">
+            <thead><tr><th scope="col">What the probe reads</th><th scope="col">Squares right</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Nothing, always the common answer</th><td>59.0%</td></tr>
+              <tr><th scope="row">The board, as the model receives it</th><td>85.6%</td></tr>
+              <tr><th scope="row">The model’s vector after block 2</th><td>86.6%</td></tr>
+              <tr><th scope="row">The board, colours relative to the side to move</th><td>89.7%</td></tr>
+            </tbody>
+          </table>
+          <figcaption>One linear probe per square, trained on 1,200 positions and tested on 300.</figcaption>
+        </figure>
+        <p>Almost all of the signal was already in the input. Rewriting the board from the mover’s point of view beats every block of the model. The model may still work out attacks in some form, but this test gives no evidence that it does. A probe’s score means little until you know what the same probe can do without the model.</p>
       </section>
 
       <section id="params">

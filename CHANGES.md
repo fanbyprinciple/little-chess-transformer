@@ -472,6 +472,17 @@ probably overlap the training data, so these are for comparing parts, not for ju
 **Correction:** the 45.6% accuracy in the full-size table was labelled "legal moves". The training
 notebook measures it on the unfiltered top choice; the label is fixed.
 
+**Correction: the attack-map probe is not evidence that the model computes attacks.** The probe in
+`Chess_GPT_Insight.ipynb` was compared only with majority guessing (59.0%). Fitted on the raw board
+input instead, with the same 1,200 training and 300 test positions, it scores 85.6%, or 89.7% with
+colours written relative to the side to move. The model's blocks 1 to 6 score 86.2, 86.6, 85.4,
+84.9, 84.5 and 84.2%. The notebook's printed conclusion ("the model computed it internally") and
+the matching claim in this file are withdrawn.
+
+**Correction: rating limits.** This repository describes the games as 2400+ against 2200+. The Lichess
+Elite Database narrowed that to 2500+ against 2300+ from December 2021, so the training months
+(July to September 2025) follow the newer limits.
+
 Checked in headless Chrome with software WebGL only. Not checked: Safari, Firefox, a real GPU, or a
 v1 model on the new page.
 

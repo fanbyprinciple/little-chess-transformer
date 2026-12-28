@@ -91,8 +91,8 @@ Things we found out along the way:
   the time with the board and 53% without. Other training changes were made at the same time.
 - **Attention matters less than expected.** Zeroing all attention raises the loss by 0.26. Zeroing only the
   first MLP raises it by 1.44.
-- **It works out what is under attack.** A linear probe reads attacked squares from block 2 with 86.6%
-  accuracy, against 59.0% for always guessing the common answer.
+- **One finding did not survive.** A linear probe finds attacked squares in the model's vectors with 86.6% accuracy,
+  which looked like the model computing attacks. The same probe on the raw board input gets 85.6%.
 - **Reinforcement learning did not help.** Two GRPO runs and two distillation runs against Stockfish gave no
   gain.
 
