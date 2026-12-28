@@ -26,7 +26,7 @@ on every refresh. The opening labels are matched against the CC0
 
 Built from the **Lichess Elite Database** (compiled by nikonoel from public
 [lichess.org](https://lichess.org) games), using the three most recent published months
-(one player 2400+, opponent 2200+, bullet removed).
+(one player 2500+, opponent 2300+, bullet removed).
 
 ## Updates
 

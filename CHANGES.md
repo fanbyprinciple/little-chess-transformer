@@ -434,6 +434,9 @@ Four views:
   | side to move in check | 100.0% | 97.0% |
   | ahead in material (control) | 89.3% | 89.3% |
 
+  **Withdrawn 2026-12-28, see the correction in the page-rebuild section:** the same probe on the raw board
+  scores 85.6%. The original text follows.
+
   The attack map reads out far above chance, even though the model is only ever shown static piece
   placement, never what-attacks-what: it has built an internal representation of threats. Material,
   used as a control, sits at baseline — a reminder the probes measure what is linearly decodable, not
@@ -476,8 +479,8 @@ notebook measures it on the unfiltered top choice; the label is fixed.
 `Chess_GPT_Insight.ipynb` was compared only with majority guessing (59.0%). Fitted on the raw board
 input instead, with the same 1,200 training and 300 test positions, it scores 85.6%, or 89.7% with
 colours written relative to the side to move. The model's blocks 1 to 6 score 86.2, 86.6, 85.4,
-84.9, 84.5 and 84.2%. The notebook's printed conclusion ("the model computed it internally") and
-the matching claim in this file are withdrawn.
+84.9, 84.5 and 84.2%. The notebook's old conclusion ("the model computed it internally") and the
+matching claim in this file are withdrawn; the notebook now runs this baseline itself.
 
 **Correction: rating limits.** This repository describes the games as 2400+ against 2200+. The Lichess
 Elite Database narrowed that to 2500+ against 2300+ from December 2021, so the training months
