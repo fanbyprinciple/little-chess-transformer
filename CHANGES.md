@@ -172,7 +172,7 @@ earlier 15,000-step export). This is the model now in `model/model.bin` and serv
 | --- | --- | --- |
 | Training steps | 15,000 | 40,000 |
 | Validation loss | 2.0378 | **1.8533** |
-| Next-move accuracy (legal moves, val set) | 42.6% | **45.6%** |
+| Next-move accuracy (unfiltered top choice, val set) | 42.6% | **45.6%** |
 | Parameters | 7.73 M | 7.73 M |
 | Config | n_embd 256, 6 layers, 8 heads, block_size 160 | unchanged |
 
@@ -442,6 +442,38 @@ Four views:
 
 The move-probability heatmap and the attention overlay are the two views worth porting into the web
 page later (both run in the forward pass the page already does).
+
+## Page rebuilt as a 3D board, a score and an article (2026-12-28)
+
+The site is now one page called **Little Chess Transformer**. `insight.html` redirects to it.
+
+- **3D board** (`stage.js`, three.js + GSAP). It plays Morphy's Opera Game by itself; the visitor can
+  pause, step, or take over. A flat board is used where WebGL is missing.
+- **Score below the board** (`app.js`). One column per move, one row per block: what each block would
+  play if the model stopped there (logit lens). Blue pill: agrees with the final choice. Red square:
+  prefers another move. A block opens into its eight heads.
+- **Insight table** for the current step, updated on every move.
+- **Worker** (`worker.js`). The forward pass runs off the main thread. `gpt.js` is unchanged.
+- **Article.** The explanations are written as one post, using measurements from this file, the
+  probe notebook, and the ablation below.
+
+**Ablation (new measurement).** The weights were loaded into TransformerLens 3.9.0; over 3,327
+positions in 40 games the top move agreed with the original everywhere (largest logit difference
+1.1e-5). Zeroing one part at a time raised the loss from 1.985 by:
+
+| Block | 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Attention | 0.023 | 0.020 | 0.022 | 0.015 | 0.014 | 0.016 |
+| MLP | 1.437 | 0.122 | 0.111 | 0.128 | 0.198 | 0.272 |
+
+Zeroing all attention at once gives 2.240, and accuracy falls from 42.7% to 38.4%. The 40 games
+probably overlap the training data, so these are for comparing parts, not for judging strength.
+
+**Correction:** the 45.6% accuracy in the full-size table was labelled "legal moves". The training
+notebook measures it on the unfiltered top choice; the label is fixed.
+
+Checked in headless Chrome with software WebGL only. Not checked: Safari, Firefox, a real GPU, or a
+v1 model on the new page.
 
 ## Not yet verified
 

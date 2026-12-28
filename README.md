@@ -1,58 +1,105 @@
-# Chess GPT
+<div align="center">
 
-A small GPT that learned chess by reading the move lists of elite Lichess games, and a web page
-where you can play against it. The model runs entirely in the browser.
+# Little Chess Transformer
 
-**Play it:** https://fanbyprinciple.github.io/little-chess-transformer/
+**A 7.7-million-parameter GPT that plays chess in your browser, with every layer on show.**
 
-It is Andrej Karpathy's [*Let's build GPT*](https://www.youtube.com/watch?v=kCc8FmEb1nY) notebook
-with three things changed: the dataset (Shakespeare → Lichess games), the encoder (one token per
-character → one token per move), and what you do with it at the end (generate text → predict the
-next move of a game).
+[**Live demo**](https://fanbyprinciple.github.io/little-chess-transformer/) ·
+[Train your own](#train-your-own) ·
+[How it works](#how-it-works) ·
+[Results](#results) ·
+[Dataset](https://www.kaggle.com/datasets/fanbyprinciple/tiny-lichess)
 
-> **The weights in `model/` right now are a placeholder**: a 0.9 M parameter v2 model trained for
-> 18 minutes on a laptop CPU, there so the page works. It plays real openings and then falls apart.
-> Train the full-size model on Colab (below) and replace the two files.
+[![Live demo](https://img.shields.io/badge/demo-live-2b4bc4)](https://fanbyprinciple.github.io/little-chess-transformer/)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/fanbyprinciple/little-chess-transformer/blob/main/Chess_GPT_v2.ipynb)
+[![Kaggle dataset](https://img.shields.io/badge/Kaggle-tiny--lichess-20beff)](https://www.kaggle.com/datasets/fanbyprinciple/tiny-lichess)
 
-There are two notebooks:
+<a href="https://fanbyprinciple.github.io/little-chess-transformer/"><img src="assets/demo.gif" width="900" alt="The page playing the end of Morphy's Opera Game on a 3D board. Below it, a grid shows what each of the model's six blocks would play at every move."></a>
 
-- **`Chess_GPT.ipynb` (v1)** follows the lecture step by step. The model sees only the list of moves.
-- **`Chess_GPT_v2.ipynb` (v2)** is the one to train. The model is also shown the board before every
-  move, and the training loop is modernised. Same data, same size, same number of steps: v2 picked
-  the move actually played 28% of the time against v1's 24%, and its unfiltered top choice was a
-  legal move 76% of the time against 53%. Details in [CHANGES.md](CHANGES.md).
+</div>
+
+<!-- explain-full:start -->
+## What it does
+
+This is a small language model that learned chess by reading games, the way a chatbot learns from
+text. One move is one word. Nobody taught it the rules: it read about 800,000 games between strong
+Lichess players and learned to guess the next move.
+
+The web page plays a famous game on a 3D board and shows what the model is thinking at each move.
+You can pause it, step through it, or take over and play against it. Nothing is sent to a server.
+
+- **See a choice form.** Every column is a move and every row is one of the six blocks. Blue means the
+  block already prefers the final choice; red means it would play something else.
+- **See where it looks.** Open a block to see its eight attention heads, drawn on the board too.
+- **Read the story.** The article under the board explains the model and what we found inside it.
+- **No ML library.** The forward pass is [261 lines of plain JavaScript](gpt.js).
 
 ## How it works
 
-- **Data.** The [Lichess Elite Database](https://database.nikonoel.fr/): rated standard games where
-  one player is 2400+ and the other 2200+, bullet excluded. About 290,000 games a month. The
-  notebook can also keep grandmaster games only (`TITLES = 'either'` or `'both'`).
-- **Tokens.** Every move in standard notation (`e4`, `Nf3`, `O-O`, `exd5`, `Qxf7#`) is one token.
-  A game is `<s> e4 e5 Nf3 ...`.
-- **Model.** The decoder-only transformer from the lecture. In v2 each step also receives the board:
-  what is on each of the 64 squares, whose move it is, and the castling rights.
-- **Playing.** The model outputs a probability for every move in its vocabulary. The page (and the
-  notebook) keep only the moves that are legal in the current position and pick one. That
-  legality filter is the only chess rule the model is given; everything else is learned from text.
+```mermaid
+flowchart LR
+  subgraph Training["Training (Colab or a local GPU)"]
+    lichess["Lichess Elite Database"] --> nb["Chess_GPT_v2.ipynb"]
+  end
+  nb -->|"model.json + model.bin"| worker
+  subgraph Browser["The page (static files)"]
+    app["app.js: game, score, table"] -->|"moves so far"| worker["worker.js"]
+    worker --> feat["features.js: board to 66 numbers"]
+    feat --> gpt["gpt.js: 6 blocks, 8 heads"]
+    gpt -->|"move probabilities, attention, per-block guesses"| app
+    rules["chess.js: legal moves"] --> app
+    app --> stage["stage.js: 3D board (three.js + GSAP)"]
+  end
+```
 
-The model predicts what strong players usually play next. It does not calculate, so expect good
-openings and tactical blunders later on.
+- **Tokens.** Each move in standard notation (`e4`, `Nf3`, `O-O`, `Qxf7#`) is one token. The vocabulary
+  is 10,433 tokens, and a game is `<s> e4 e5 Nf3 ...`.
+- **Model.** A decoder-only transformer: 6 blocks, 8 heads, 256 dimensions, 160 moves of context.
+  Before every move it is also given the board: the piece on each square, the side to move and the
+  castling rights.
+- **Playing.** The model gives every move a probability. The page keeps the legal ones and picks from
+  those. That filter is the only chess rule in the system.
 
-## Files
+## How to run
 
-| File | What it is |
+Browsers will not load the model from a `file://` address, so serve the folder:
+
+```bash
+git clone https://github.com/fanbyprinciple/little-chess-transformer.git
+cd little-chess-transformer
+python3 -m http.server 8000
+```
+
+Open http://localhost:8000/. There is no build step and nothing to install.
+<!-- explain-full:end -->
+
+![The page at move 11 of the Opera Game](assets/screenshot.png)
+
+## Results
+
+The model on the page, trained for 40,000 steps on an RTX 3090:
+
+| | |
 | --- | --- |
-| `Chess_GPT_v2.ipynb` | The notebook to train with: download, board features, train, predict, play, export. Made for Google Colab. |
-| `Chess_GPT.ipynb` | v1: the lecture notebook retargeted to chess, with all the step-by-step cells. |
-| `index.html` | The page: board, controls, and the panels that show what the model was thinking. |
-| `gpt.js` | The model's forward pass in plain JavaScript (no ML library). Runs v1 and v2 models. |
-| `features.js` | The board description a v2 model is given, computed in the browser. |
-| `model/model.json` | Hyperparameters, the move vocabulary, and an index of the weights. |
-| `model/model.bin` | The weights as 16-bit floats. |
-| `CHANGES.md` | Every change made to the original notebook, why, and what was measured. |
-| `vendor/chess.js` | [chess.js](https://github.com/jhlywa/chess.js) 1.4.0 (BSD-2-Clause), for the rules of chess. |
+| Parameters | 7,727,041 |
+| Validation loss | 1.853 |
+| First choice is the move actually played (held-out games, no legality filter) | 45.6% |
 
-## Train your own model and put it on the page
+Things we found out along the way:
+
+- **Showing it the board helps.** In small like-for-like models, the unfiltered first choice was legal 76% of
+  the time with the board and 53% without. Other training changes were made at the same time.
+- **Attention matters less than expected.** Zeroing all attention raises the loss by 0.26. Zeroing only the
+  first MLP raises it by 1.44.
+- **It works out what is under attack.** A linear probe reads attacked squares from block 2 with 86.6%
+  accuracy, against 59.0% for always guessing the common answer.
+- **Reinforcement learning did not help.** Two GRPO runs and two distillation runs against Stockfish gave no
+  gain.
+
+It predicts what strong players usually do and does not calculate ahead, so expect good openings and
+tactical blunders later. Methods, caveats and corrections are in [CHANGES.md](CHANGES.md).
+
+## Train your own
 
 1. Open [`Chess_GPT_v2.ipynb` in Google Colab](https://colab.research.google.com/github/fanbyprinciple/little-chess-transformer/blob/main/Chess_GPT_v2.ipynb)
    (or [v1](https://colab.research.google.com/github/fanbyprinciple/little-chess-transformer/blob/main/Chess_GPT.ipynb)).
@@ -68,18 +115,33 @@ openings and tactical blunders later on.
 To change how much data is used, edit `MONTHS` in the data cell. To change the size of the model,
 edit the hyperparameters at the top of the training cell.
 
-## Run the page locally
+## What is in here
 
-Browsers will not load the model from a `file://` URL, so serve the folder:
-
-```
-python3 -m http.server 8000
-```
-
-and open http://localhost:8000/.
+| File | What it is |
+| --- | --- |
+| `Chess_GPT_v2.ipynb` | The notebook to train with: download, board features, train, predict, play, export. Made for Google Colab. |
+| `Chess_GPT.ipynb` | v1: the lecture notebook retargeted to chess, with all the step-by-step cells. |
+| `index.html`, `style.css` | The page: 3D board, the score of what every block would play at every move, and the table for the current step. `insight.html` only redirects here. |
+| `app.js` | Page logic: the self-playing game, stepping, playing against the model, and every readout. |
+| `stage.js` | The 3D board (three.js, animated with GSAP), and a flat fallback for browsers without WebGL. Add `?flat` to the address to see the fallback. |
+| `worker.js` | Runs the model in a background thread and returns the internals of one position. |
+| `gpt.js` | The model's forward pass in plain JavaScript (no ML library). Runs v1 and v2 models. |
+| `features.js` | The board description a v2 model is given, computed in the browser. |
+| `model/model.json` | Hyperparameters, the move vocabulary, and an index of the weights. |
+| `model/model.bin` | The weights as 16-bit floats. |
+| `CHANGES.md` | Every change made to the original notebook, why, and what was measured. |
+| `vendor/chess.js` | [chess.js](https://github.com/jhlywa/chess.js) 1.4.0 (BSD-2-Clause), for the rules of chess. |
+| `vendor/three.js` | A minified subset of [three.js](https://threejs.org) 0.188.0 (MIT), holding only what `stage.js` imports. |
+| `vendor/gsap.min.js`, `CustomEase`, `ScrollTrigger` | [GSAP](https://gsap.com) 3.15.1, under its [standard no-charge license](https://gsap.com/standard-license). |
+| `assets/fonts/` | Familjen Grotesk (SIL Open Font License), self-hosted. |
+| `Chess_GPT_Insight.ipynb` | Attention maps, logit lens and linear probes. |
+| `Chess_GPT_RL.ipynb` | The reinforcement learning and distillation experiments. |
+| `kaggle_dataset/`, `scripts/` | The [tiny-lichess](https://www.kaggle.com/datasets/fanbyprinciple/tiny-lichess) dataset and the scripts that refresh it every quarter. |
 
 ## Credits
 
-- Andrej Karpathy for the lecture and the original notebook.
-- The Lichess Elite Database, built from the [Lichess open database](https://database.lichess.org/) (CC0).
-- chess.js by Jeff Hlywa.
+- [Andrej Karpathy](https://www.youtube.com/watch?v=kCc8FmEb1nY), whose *Let's build GPT* lecture and notebook this
+  started from.
+- The [Lichess Elite Database](https://database.nikonoel.fr/), built from the
+  [Lichess open database](https://database.lichess.org/) (CC0).
+- [chess.js](https://github.com/jhlywa/chess.js), [three.js](https://threejs.org) and [GSAP](https://gsap.com).

@@ -3,483 +3,235 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chess GPT: play a tiny transformer</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232f6f4f'/%3E%3Cpath d='M4 4h4v4H4zM8 8h4v4H8z' fill='%23ecdfc6'/%3E%3C/svg%3E">
-<meta name="description" content="Play chess against a small GPT trained on elite Lichess games. The model runs entirely in your browser.">
-<style>
-  :root {
-    --bg: #f6f4ef; --panel: #ffffff; --ink: #1d1b16; --muted: #6b665c; --line: #dedad0;
-    --accent: #2f6f4f; --accent-ink: #ffffff; --sq-light: #ecdfc6; --sq-dark: #a97f5a;
-    --sel: #f2c94c; --last: rgba(242, 201, 76, .55); --check: #d9534f; --bar: #2f6f4f;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #17171a; --panel: #212126; --ink: #ecebe6; --muted: #a09d94; --line: #36363d;
-            --accent: #5fb588; --accent-ink: #10231a; --bar: #5fb588; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink);
-         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; }
-  header h1 { margin: 0; font-size: 1.7rem; letter-spacing: -.01em; }
-  header p { margin: 4px 0 20px; color: var(--muted); max-width: 62ch; }
-  .layout { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 24px; align-items: start; }
-  @media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); } }
-
-  #status { min-height: 2.6em; margin-bottom: 10px; padding: 8px 12px; border-radius: 8px;
-            background: var(--panel); border: 1px solid var(--line); font-weight: 600; }
-  #status small { display: block; font-weight: 400; color: var(--muted); }
-  progress { width: 100%; height: 6px; margin-top: 6px; accent-color: var(--accent); }
-
-  #board { display: grid; grid-template-columns: repeat(8, 1fr); aspect-ratio: 1; width: 100%;
-           border-radius: 8px; overflow: hidden; border: 1px solid var(--line); user-select: none; }
-  .sq { position: relative; border: 0; padding: 0; margin: 0; cursor: pointer; aspect-ratio: 1;
-        display: grid; place-items: center; font-size: clamp(26px, 8.6vw, 52px); line-height: 1;
-        font-family: "Noto Sans Symbols2", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", serif; }
-  .sq.light { background: var(--sq-light); } .sq.dark { background: var(--sq-dark); }
-  .sq.last::before { content: ""; position: absolute; inset: 0; background: var(--last); }
-  .sq.sel::before { content: ""; position: absolute; inset: 0; background: var(--sel); opacity: .8; }
-  .sq.check::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, var(--check) 25%, transparent 75%); }
-  .sq.target::after { content: ""; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: rgba(20, 20, 20, .28); }
-  .sq.target.occupied::after { width: 86%; height: 86%; background: none; border: 5px solid rgba(20, 20, 20, .28); }
-  .sq:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 1; }
-  .piece { position: relative; pointer-events: none; }
-  .piece.w { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 2px #000; }
-  .piece.b { color: #151515; text-shadow: 0 0 2px rgba(255, 255, 255, .55); }
-  .coord { position: absolute; font: 600 10px/1 system-ui, sans-serif; opacity: .65; color: #2b2116; pointer-events: none; }
-  .coord.file { right: 3px; bottom: 2px; } .coord.rank { left: 3px; top: 2px; }
-
-  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
-  button.btn { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
-               background: var(--panel); color: var(--ink); cursor: pointer; }
-  button.btn:hover:not(:disabled) { border-color: var(--accent); }
-  button.btn:disabled { opacity: .5; cursor: default; }
-  button.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .seg button { font: inherit; padding: 7px 12px; border: 0; background: var(--panel); color: var(--ink); cursor: pointer; }
-  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
-  .card h2 { margin: 0 0 8px; font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
-  .card p { margin: 0 0 8px; }
-  .hint { color: var(--muted); font-size: .9rem; }
-  label.row { display: flex; align-items: center; gap: 10px; }
-  input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
-  .cands { list-style: none; margin: 0; padding: 0; }
-  .cands li { display: grid; grid-template-columns: 5.2em 1fr 3.2em; gap: 8px; align-items: center; padding: 2px 0; font-variant-numeric: tabular-nums; }
-  .cands .mv { font-weight: 600; } .cands .mv.played { color: var(--accent); }
-  .cands .track { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
-  .cands .fill { height: 100%; background: var(--bar); }
-  .cands .pct { text-align: right; color: var(--muted); font-size: .9rem; }
-  #moves { margin: 0; padding: 0; list-style: none; max-height: 220px; overflow-y: auto;
-           display: grid; grid-template-columns: 2.4em 1fr 1fr; gap: 2px 8px; font-variant-numeric: tabular-nums; }
-  #moves .n { color: var(--muted); }
-  #promo { display: none; gap: 8px; margin-top: 10px; align-items: center; }
-  #promo.open { display: flex; }
-  .tokens { margin-top: 4px; }
-  .tokens h2 { margin: 0 0 8px; font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
-  .tokens p { margin: 0 0 10px; max-width: 76ch; }
-  .tape { border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
-          padding: 12px; max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; scroll-behavior: smooth; }
-  .tok { align-self: flex-start; max-width: min(82%, 480px); padding: 6px 11px; border-radius: 12px;
-         border: 1px solid var(--line); background: var(--panel); line-height: 1.25; }
-  .tok .san { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; font-weight: 700; font-size: .98rem; }
-  .tok .id { font: 600 .68rem/1 ui-monospace, Menlo, monospace; color: var(--muted); margin-left: 6px; }
-  .tok .gloss { display: block; font-size: .8rem; color: var(--muted); margin-top: 1px; }
-  .tok.you { align-self: flex-end; border-color: var(--accent); }
-  .tok.you .san { color: var(--accent); }
-  .tok.sys { align-self: center; text-align: center; background: transparent; border-style: dashed; }
-  .tapehint { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-  .key { display: inline-block; width: 22px; height: 12px; border-radius: 6px; border: 1px solid var(--line); vertical-align: -1px; }
-  .key.you { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
-  /* hero: config read-out + a to-scale teaser bar */
-  .config { margin: 14px 0 8px; }
-  .config code { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-                 color: var(--muted); background: var(--panel); border: 1px solid var(--line);
-                 border-radius: 8px; padding: 6px 10px; display: inline-block; line-height: 1.75; font-size: .9rem; }
-  .config code b { color: var(--ink); font-weight: 700; }
-  .herobar { display: inline-block; text-decoration: none; max-width: 62ch; width: 100%; margin-bottom: 4px; }
-  .herobar .bar { display: flex; height: 9px; border-radius: 5px; overflow: hidden; border: 1px solid var(--line); }
-  .herobar .bar i { display: block; height: 100%; }
-  .herobar small { color: var(--muted); font-size: .82rem; }
-  .herobar:hover small { color: var(--accent); }
-
-  /* parameter map */
-  .params h3 { margin: 22px 0 6px; font-size: .98rem; }
-  .pbar { display: flex; width: 100%; height: 42px; border-radius: 8px; overflow: hidden;
-          border: 1px solid var(--line); margin: 10px 0 14px; }
-  .pbar .pseg { height: 100%; display: flex; align-items: center; justify-content: center;
-                color: #fff; font-size: .74rem; font-weight: 600; letter-spacing: .01em;
-                border-right: 1px solid rgba(255,255,255,.3); min-width: 0; overflow: hidden; white-space: nowrap; }
-  .pbar .pseg:last-child { border-right: 0; }
-  .pbar .blk { background-color: #2f6f4f;
-    background-image: repeating-linear-gradient(90deg, transparent 0, transparent calc(16.666% - 1.5px),
-                      rgba(255,255,255,.4) calc(16.666% - 1.5px), rgba(255,255,255,.4) 16.666%); }
-  .plegend { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 20px; margin: 0; padding: 0; list-style: none; }
-  .plegend li { display: grid; grid-template-columns: 14px 1fr auto; gap: 10px; align-items: baseline; }
-  .plegend .sw { width: 12px; height: 12px; border-radius: 3px; align-self: start; margin-top: 4px; }
-  .plegend .nm { font-weight: 600; }
-  .plegend .ds { display: block; color: var(--muted); font-size: .85rem; margin-top: 1px; }
-  .plegend .ct { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85rem; align-self: start; }
-  .blockmap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
-              padding: 16px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
-  .grp { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; }
-  .grp .cap { font-size: .68rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  .mtx { border-radius: 4px; color: #fff; display: grid; place-items: center; text-align: center;
-         font: 700 .64rem/1.15 ui-monospace, Menlo, Consolas, monospace; padding: 0 2px; }
-  .flow { color: var(--muted); font-size: 1.05rem; align-self: center; }
-  .gate { font-size: .7rem; color: var(--muted); border: 1px dashed var(--line); border-radius: 6px;
-          padding: 4px 7px; text-align: center; align-self: center; line-height: 1.2; }
-  footer { margin-top: 28px; color: var(--muted); font-size: .9rem; max-width: 72ch; }
-  footer p { margin: 0 0 10px; }
-  a { color: var(--accent); }
-</style>
+<title>Little Chess Transformer: watch a small GPT choose its moves</title>
+<meta property="og:title" content="Little Chess Transformer">
+<meta property="og:description" content="A 7.7-million-parameter GPT that plays chess in your browser, with every layer on show.">
+<meta property="og:image" content="https://fanbyprinciple.github.io/little-chess-transformer/assets/screenshot.png">
+<meta property="og:url" content="https://fanbyprinciple.github.io/little-chess-transformer/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="description" content="A 7.7-million-parameter GPT that plays chess, running in your browser. Step through a game and see what each block and attention head does at every move, or play against it.">
+<meta name="theme-color" content="#f4b62a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23f4b62a'/%3E%3Crect x='2' y='3' width='12' height='4' rx='2' fill='%232b4bc4'/%3E%3Crect x='2' y='9' width='12' height='4' fill='%23e8542f'/%3E%3C/svg%3E">
+<link rel="preload" href="./assets/fonts/familjen-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./style.css">
 </head>
 <body>
+<a class="skip" href="#score">Skip to the score</a>
 <main>
-  <header>
-    <h1>Chess GPT</h1>
-    <p>A small transformer that plays chess by prediction alone — no search, no engine. It has only ever read the <em>move-lists</em> of strong Lichess games; no one showed it a board or told it the rules. It runs entirely in your browser.</p>
-    <p style="margin-top:-12px">The catch worth knowing: it reads no text. Where a language model splits words into word-pieces, this model's vocabulary is <strong>10,433 tokens</strong> and nearly every one is a whole chess move — a single move in notation (<code>e4</code>, <code>Nf3</code>, <code>O-O</code>) is one token. <a href="#reads">See exactly what it reads&nbsp;↓</a></p>
-    <p style="margin-top:-6px"><a href="./insight.html"><strong>Look inside the model →</strong></a> Watch what it attends to, the moves it weighs, and how its choice forms layer by layer.</p>
-    <p class="config"><code>n_layer <b>6</b>&nbsp; · &nbsp;n_head <b>8</b>&nbsp; · &nbsp;n_embd <b>256</b>&nbsp; · &nbsp;vocab <b>10,433</b>&nbsp; · &nbsp;context <b>160</b>&nbsp; · &nbsp;<b>7,727,041</b> parameters</code></p>
-    <a class="herobar" href="#params" aria-label="Where the 7.7 million parameters live">
-      <span class="bar">
-        <i style="width:34.56%;background:#8a5a38"></i><i style="width:61.26%;background:#2f6f4f"></i><i style="width:3.50%;background:#3f6d8c"></i><i style="width:0.68%;background:#7a6aa0"></i>
-      </span>
-      <small>where those parameters live — token embedding, six blocks, the board&nbsp;↓</small>
-    </a>
-  </header>
+  <section class="stage" id="stage" aria-label="Board and controls">
+    <div class="board" id="board" tabindex="0" role="application" aria-label="Chess board. While playing, use the arrow keys to choose a square and Enter to pick up or place a piece." aria-describedby="say"></div>
 
-  <div class="layout">
-    <section aria-label="Board">
-      <div id="status" role="status" aria-live="polite">Loading the model…<progress id="progress" max="1" value="0"></progress></div>
-      <div id="board" role="grid" aria-label="Chess board"></div>
-      <div id="promo" role="group" aria-label="Promote to">Promote to:
-        <button class="btn" data-p="q">Queen</button><button class="btn" data-p="r">Rook</button>
-        <button class="btn" data-p="b">Bishop</button><button class="btn" data-p="n">Knight</button>
+    <header class="lead">
+      <h1>Little<br>Chess<br>Transformer</h1>
+      <p id="blurb">A 7.7M-parameter transformer reading Morphy’s Opera Game, one move per token.</p>
+      <p id="status" role="status"></p>
+    </header>
+
+    <div class="deck">
+      <div class="film" id="filmControls">
+        <div class="acts">
+          <button class="act solid" id="playPause" disabled>Loading model</button>
+          <button class="act" id="takeOver" disabled>Take over as White</button>
+        </div>
+        <div class="seg" role="group" aria-label="Tempo">
+          <button data-tempo="blitz" aria-pressed="false">Blitz</button><button data-tempo="classical" aria-pressed="true">Classical</button><button data-tempo="cinematic" aria-pressed="false">Cinematic</button>
+        </div>
       </div>
-      <div class="controls">
-        <button class="btn primary" id="new">New game</button>
-        <span class="seg" role="group" aria-label="Play as">
+      <div class="play" id="playControls" hidden>
+        <div class="acts">
+          <button class="act solid" id="newGame">New game</button>
+          <button class="act" id="undo">Take back</button>
+        </div>
+        <div class="seg" role="group" aria-label="Your side">
           <button id="asWhite" aria-pressed="true">Play White</button><button id="asBlack" aria-pressed="false">Play Black</button>
-        </span>
-        <button class="btn" id="undo">Take back</button>
+        </div>
+        <label class="slide"><span>Style</span><input type="range" id="temp" min="0" max="1.5" step="0.05" value="0.5" aria-describedby="tempHint"><output id="tempHint" for="temp"></output></label>
+        <label class="tick"><input type="checkbox" id="hints"> Show its guess for my move</label>
+        <button class="link" id="backToFilm">Back to the Opera Game</button>
       </div>
-    </section>
+      <div class="promo" id="promo" role="group" aria-label="Promote to" hidden>
+        <span>Promote to</span><button data-p="q">Queen</button><button data-p="r">Rook</button><button data-p="b">Bishop</button><button data-p="n">Knight</button>
+      </div>
+    </div>
 
-    <aside>
-      <div class="card">
-        <h2>Its style</h2>
-        <label class="row"><span>Solid</span><input type="range" id="temp" min="0" max="1.5" step="0.05" value="0.5" aria-label="Temperature"><span>Wild</span></label>
-        <p class="hint" id="tempHint"></p>
-      </div>
-      <div class="card">
-        <h2 id="candTitle">What it was thinking</h2>
-        <ul class="cands" id="cands"></ul>
-        <p class="hint" id="candHint">After it moves, you will see the moves it considered and how likely it found each one.</p>
-      </div>
-      <div class="card">
-        <h2>What it expects from you</h2>
-        <label class="row" style="margin-bottom:8px"><input type="checkbox" id="showHints"> <span>Show its guess for your next move</span></label>
-        <ul class="cands" id="guess"></ul>
-      </div>
-      <div class="card">
-        <h2>Moves</h2>
-        <ol id="moves"></ol>
-        <p class="hint" id="noMoves">No moves yet.</p>
-      </div>
+    <aside class="choice" aria-label="The model’s choice">
+      <h2 id="choiceTitle">It would play</h2>
+      <p class="big" id="best">…</p>
+      <ol id="cands"></ol>
+      <p class="fact" id="fact"></p>
     </aside>
-  </div>
-
-  <section class="card tokens" id="reads" aria-label="What the model reads">
-    <h2>What the model actually reads</h2>
-    <p>A normal language model chops text into word-fragments. This one never sees text at all. Its vocabulary is <strong>10,433 tokens</strong>: three housekeeping markers and <strong>10,430 chess moves</strong> — every move it met in training, written in standard algebraic notation. <strong>One move is one token.</strong> <code>Nf3</code> is a single, indivisible symbol; it is no more made of the characters <code>N</code>, <code>f</code>, <code>3</code> than the word <em>cat</em> is made of the letter <em>c</em>.</p>
-    <p class="hint">Below is the exact sequence it is reading in the game on this page — its real input tape, one token per move, beginning with the <code>&lt;s&gt;</code> start-of-game token. Hover or tap any token for its plain meaning and its index in the vocabulary.</p>
-    <div id="tape" class="tape" role="log" aria-label="The model's token input, live"></div>
-    <p class="hint tapehint"><span class="key you"></span> your moves&nbsp;&nbsp; <span class="key gpt"></span> the model's&nbsp; — each bubble is one token, fed to the model in order.</p>
+    <p class="vh" id="say" aria-live="polite"></p>
   </section>
 
-  <section class="card params" id="params" aria-label="Where the parameters live">
-    <h2>Where the 7.7 million parameters live</h2>
-    <p>Everything the model knows is <strong>7,727,041</strong> numbers, each one nudged into place by training. They are not spread evenly. The band below is drawn to scale — each colour's width is its true share of the total.</p>
-    <div class="pbar" role="img" aria-label="Parameter breakdown: token embedding 35 percent, six transformer blocks 61 percent, board features 3.5 percent, everything else under 1 percent">
-      <span class="pseg" style="width:34.56%;background:#8a5a38" title="Token embedding — 2,670,848 parameters (34.6%)">Token embedding · 35%</span>
-      <span class="pseg blk" style="width:61.26%" title="Six transformer blocks — 4,733,952 parameters (61.3%), 788,992 each">Six blocks · 61%</span>
-      <span class="pseg" style="width:3.50%;background:#3f6d8c" title="Board features — 270,336 parameters (3.5%)"></span>
-      <span class="pseg" style="width:0.68%;background:#7a6aa0" title="Positions, final norm and head bias — 51,905 parameters (0.7%)"></span>
+  <section class="score" id="score" aria-label="Score: what every block would play, at every move">
+    <div class="sheet">
+      <div class="names" id="names"></div>
+      <div class="roll" id="roll" tabindex="-1"><div class="reel" id="reel"><div class="head" id="playhead"></div><div class="cols" id="cols"></div><div class="heads" id="heads" hidden></div></div></div>
     </div>
-    <ul class="plegend">
-      <li><span class="sw" style="background:#8a5a38"></span><span><span class="nm">Token embedding</span><span class="ds">one learned 256-number vector for every move in the vocabulary — and the very same matrix is turned around to read the answer back out (weight-tying), so these numbers do double duty.</span></span><span class="ct">2,670,848</span></li>
-      <li><span class="sw" style="background:#2f6f4f"></span><span><span class="nm">Six transformer blocks</span><span class="ds">attention, a two-layer MLP and two norms, stacked six deep — 788,992 parameters each. Two-thirds of every block is the MLP.</span></span><span class="ct">4,733,952</span></li>
-      <li><span class="sw" style="background:#3f6d8c"></span><span><span class="nm">Board features</span><span class="ds">66 facts about the position, each with 16 possible values, every one its own 256-vector added before the model moves. This is what makes it board-aware rather than move-list-only.</span></span><span class="ct">270,336</span></li>
-      <li><span class="sw" style="background:#7a6aa0"></span><span><span class="nm">Positions, final norm &amp; head bias</span><span class="ds">one vector per slot in the 160-token context, plus the small finishing touches before the move probabilities are read off.</span></span><span class="ct">51,905</span></li>
-    </ul>
-
-    <h3>Inside one block — to scale, repeated six times</h3>
-    <div class="blockmap">
-      <div class="grp"><span class="cap">in</span><div class="mtx" style="width:15px;height:46px;background:#6b665c" title="LayerNorm — 512 params (drawn oversized)">LN</div></div>
-      <span class="flow">→</span>
-      <div class="grp"><span class="cap">Q · K · V</span>
-        <div class="mtx" style="width:46px;height:46px;background:#2f6f4f" title="Query projection — 256×256 = 65,536">256²</div>
-        <div class="mtx" style="width:46px;height:46px;background:#2f6f4f" title="Key projection — 256×256 = 65,536">256²</div>
-        <div class="mtx" style="width:46px;height:46px;background:#2f6f4f" title="Value projection — 256×256 = 65,536">256²</div>
+    <div class="bar">
+      <div class="steps">
+        <button id="first" aria-label="First position"><svg viewBox="0 0 20 20"><path d="M5 4v12M15.5 4.5 8.5 10l7 5.5z"/></svg></button>
+        <button id="prev" aria-label="Previous move"><svg viewBox="0 0 20 20"><path d="M13.5 4.5 6.5 10l7 5.5z"/></svg></button>
+        <button id="next" aria-label="Next move"><svg viewBox="0 0 20 20"><path d="M6.5 4.5 13.5 10l-7 5.5z"/></svg></button>
+        <button id="last" aria-label="Last position"><svg viewBox="0 0 20 20"><path d="M15 4v12M4.5 4.5 11.5 10l-7 5.5z"/></svg></button>
       </div>
-      <span class="gate">8-head<br>attention</span>
-      <span class="flow">→</span>
-      <div class="grp"><span class="cap">out proj</span><div class="mtx" style="width:46px;height:46px;background:#2f6f4f" title="Attention output projection — 256×256 = 65,536">256²</div></div>
-      <span class="flow">⊕ →</span>
-      <div class="grp"><span class="cap">norm</span><div class="mtx" style="width:15px;height:46px;background:#6b665c" title="LayerNorm — 512 params (drawn oversized)">LN</div></div>
-      <span class="flow">→</span>
-      <div class="grp"><span class="cap">MLP up</span><div class="mtx" style="width:46px;height:184px;background:#3f6d8c" title="ff1 — 256→1024 = 262,144">256<br>↓<br>1024</div></div>
-      <span class="gate">GELU</span>
-      <div class="grp"><span class="cap">MLP down</span><div class="mtx" style="width:184px;height:46px;background:#3f6d8c" title="ff2 — 1024→256 = 262,144">1024 → 256</div></div>
-      <span class="flow">⊕</span>
+      <ul class="key">
+        <li><i class="m yes"></i> block already prefers the final choice</li>
+        <li><i class="m no"></i> block prefers another move</li>
+        <li><i class="m yes thin"></i><i class="m yes"></i> height is its probability</li>
+      </ul>
+      <div class="views">
+        <button id="tglAttn" aria-pressed="true">Attention on board</button>
+        <button id="tglArcs" aria-pressed="true">Candidate arcs</button>
+        <button id="tglTop" aria-pressed="false">Top view</button>
+      </div>
+      <p class="disckey" id="discKey"></p>
     </div>
-    <p class="hint">Each small square is one 256×256 weight matrix; the tall block and the wide block are the MLP, which stretches every move's 256 numbers out to 1,024 and folds them back — drawn at the same scale as the squares, so you can see it is the heaviest part. The thin norm strips hold just 256 numbers each and are shown far larger than life. Six of these in a row, then the token-embedding matrix read backwards turns the last vector into a probability for every move in the vocabulary.</p>
   </section>
 
-  <footer>
-    <p><strong>How it works.</strong> The model reads the moves so far and returns a probability for every move in its vocabulary. The page keeps the ones that are legal in the position and samples from those — that legality filter is the only chess rule it is handed; everything else it inferred from games. Under the hood it is a 7.7-million-parameter transformer: six layers, eight attention heads, 256 dimensions.</p>
-    <p><strong>What to expect.</strong> Sensible openings, reasonable middlegame plans, and then the occasional blunder. It predicts what strong players tend to do; it does not calculate ahead.</p>
-    <p class="hint">Built from scratch, after Andrej Karpathy's <em>Let's build GPT</em>: the forward pass you are running right now — the embeddings, the attention, the softmax over moves — is a few hundred lines of plain JavaScript with no libraries, written by hand to match the trained model. Training notebooks and the full code are in <a href="https://github.com/" id="repoLink">the repository</a>.</p>
-  </footer>
+  <section class="step" id="inside" aria-labelledby="stepTitle">
+    <div class="steptop">
+      <h2 id="stepTitle">Loading the model</h2>
+      <p id="stepText">The table fills in as soon as the first position has been analysed.</p>
+    </div>
+    <div class="scroller" tabindex="0" role="group" aria-label="What each block does at this move">
+      <table>
+        <thead><tr><th scope="col">Block</th><th scope="col">Would play</th><th scope="col">Its probability</th><th scope="col" id="thFinal">Final choice here</th><th scope="col">Reads most from</th><th scope="col">Attention writes</th><th scope="col">MLP writes</th><th scope="col">MLP units active</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="note" id="emb"></p>
+    <p class="note">“Would play” applies the final output layer to the residual stream after each block (the logit lens), over legal moves only. “Writes” is the length of the vector a sub-block adds to the residual stream at the deciding token. Attention weights show where a head reads from, not what it does with it.</p>
+  </section>
+
+  <article class="post" id="post">
+    <header class="posthead">
+      <h2>What a small transformer learns from 800,000 games of chess</h2>
+      <p class="stand">The board above is running a real language model. It has never been told the rules, and it does not look ahead. This is how it works, what we found inside it, and what it still cannot do.</p>
+    </header>
+
+    <nav class="toc" aria-label="In this article">
+      <ol>
+        <li><a href="#reads">One move is one token</a></li>
+        <li><a href="#board-input">Showing it the board</a></li>
+        <li><a href="#layers">Watching a choice form</a></li>
+        <li><a href="#work">Attention does less than you would think</a></li>
+        <li><a href="#attacks">It works out what is under attack</a></li>
+        <li><a href="#params">Where 7.7 million numbers live</a></li>
+        <li><a href="#failed">What did not work</a></li>
+        <li><a href="#yours">Train your own</a></li>
+      </ol>
+    </nav>
+
+    <div class="prose">
+      <section id="reads">
+        <h3>One move is one token</h3>
+        <p>A language model usually chops text into word-fragments and learns to predict the next one. This model does the same thing with chess. It never sees text at all. Its vocabulary is 10,433 tokens: three housekeeping markers and 10,430 chess moves, every move it met in training, written in standard notation.</p>
+        <p>One move is one token. <code>Nf3</code> is a single, indivisible symbol, no more made of the characters N, f and 3 than the word <em>cat</em> is made of the letter <em>c</em>. A whole game is just a sentence that starts with <code>&lt;s&gt;</code>.</p>
+        <figure class="tapefig">
+          <ol class="tape" id="tape"></ol>
+          <figcaption id="gloss" aria-live="off">The sequence the model is reading on the board right now. Point at a token for its meaning and its place in the vocabulary.</figcaption>
+        </figure>
+        <p>The training text is the <a href="https://database.nikonoel.fr/">Lichess Elite Database</a>, July to September 2025: games where one player is rated 2400 or more and the other at least 2200. That came to 861,221 games, with 5% held back for testing. The model reads the moves so far and returns a probability for every move it knows. This page keeps the legal ones and picks from those. That legality filter is the only chess rule in the whole system.</p>
+      </section>
+
+      <section id="board-input">
+        <h3>Showing it the board</h3>
+        <p>The first version saw nothing but the move list, so it had to work out where every piece stood by replaying the game in its head. It managed the opening and then lost the thread.</p>
+        <p>The version you are watching is also given the position before every move: which piece stands on each of the 64 squares, whose turn it is, and the castling rights. That is 66 small facts, each with its own learned vector, added together. It is still never told how pieces move or what attacks what.</p>
+        <p>To see how much this helps, we trained both versions at a small size on the same games and asked each for its favourite move with the legality filter switched off. How often was that move even legal?</p>
+        <figure>
+          <table class="data">
+            <thead><tr><th scope="col">Half-moves into the game</th><th scope="col">Moves only</th><th scope="col">Moves and board</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">1 to 20</th><td>94%</td><td>98%</td></tr>
+              <tr><th scope="row">21 to 40</th><td>57%</td><td>82%</td></tr>
+              <tr><th scope="row">41 to 60</th><td>40%</td><td>68%</td></tr>
+              <tr><th scope="row">61 to 80</th><td>31%</td><td>62%</td></tr>
+              <tr><th scope="row">81 and later</th><td>27%</td><td>59%</td></tr>
+            </tbody>
+          </table>
+          <figcaption>Share of unfiltered first choices that were legal, on 150 held-out games. Both are small test models, trained once each. The second also had a modernised training loop, so not all of the gain comes from the board.</figcaption>
+        </figure>
+      </section>
+
+      <section id="layers">
+        <h3>Watching a choice form</h3>
+        <p>The model is six identical blocks stacked on top of each other. Each one reads a running vector, adds something to it, and passes it on. Only the last result is turned into a move, but nothing stops us from asking early: take the vector after block 1, apply the final output layer, and see what the model would have played had it stopped there. This is known as the logit lens, and it is what the coloured tracks under the board show.</p>
+        <p>Move 11 of the Opera Game is a good place to look. Block 1 already likes <code>Bxb5+</code>. Blocks 2, 3 and 4 change their mind and prefer taking with the queen, <code>Qxb5+</code>. Block 5 swings back to the bishop with 76%, and block 6 settles on it at 46%. It is the move Morphy played in 1858.</p>
+        <p><button class="show" data-go="20">Show move 11 on the board</button></p>
+        <p>A block’s early answer is a reading, not a thought. The later blocks were trained to finish the job, so an odd preference in block 2 may simply mean the vector is not yet in a form the output layer understands.</p>
+      </section>
+
+      <section id="work">
+        <h3>Attention does less than you would think</h3>
+        <p>Every block has two halves. Attention looks back at earlier moves and copies information forward. The MLP then works on the current position alone. Attention gets the attention, partly because it is easy to draw. So we switched each half off, one at a time, and measured how much worse the model became.</p>
+        <figure>
+          <table class="data bars">
+            <thead><tr><th scope="col">Block</th><th scope="col">Attention off</th><th scope="col">MLP off</th></tr></thead>
+            <tbody><tr><th scope="row">1</th><td><i class="k" style="width:1.6%"></i><span>+0.023</span></td><td><i class="k" style="width:100.0%"></i><span>+1.437</span></td></tr><tr><th scope="row">2</th><td><i class="k" style="width:1.4%"></i><span>+0.020</span></td><td><i class="k" style="width:8.5%"></i><span>+0.122</span></td></tr><tr><th scope="row">3</th><td><i class="k" style="width:1.5%"></i><span>+0.022</span></td><td><i class="k" style="width:7.7%"></i><span>+0.111</span></td></tr><tr><th scope="row">4</th><td><i class="k" style="width:1.0%"></i><span>+0.015</span></td><td><i class="k" style="width:8.9%"></i><span>+0.128</span></td></tr><tr><th scope="row">5</th><td><i class="k" style="width:1.0%"></i><span>+0.014</span></td><td><i class="k" style="width:13.8%"></i><span>+0.198</span></td></tr><tr><th scope="row">6</th><td><i class="k" style="width:1.1%"></i><span>+0.016</span></td><td><i class="k" style="width:18.9%"></i><span>+0.272</span></td></tr></tbody>
+          </table>
+          <figcaption>Increase in loss when one part is zeroed; the intact model scores 1.985. Measured on 40 games that probably overlap the training data, so compare the bars with each other rather than trusting the absolute values.</figcaption>
+        </figure>
+        <p>Switching off attention in all six blocks at once costs 0.255, and accuracy falls from 42.7% to 38.4%. Switching off only the first MLP costs 1.437. A likely reason is the board input: when the whole position is handed over at every move, there is little left to look up in the past.</p>
+        <p>That is worth remembering when you look at the red discs. They show where a head reads from. They do not show that what it read mattered.</p>
+      </section>
+
+      <section id="attacks">
+        <h3>It works out what is under attack</h3>
+        <p>The model is told where the pieces are and never what they threaten. Does it work that out anyway? We took its internal vector in 1,200 positions and fitted the simplest possible classifier, a straight line, to answer one question per square: is this attacked by the opponent? Then we tested it on 300 positions it had not seen.</p>
+        <p>Read from block 2, the answer is right for 86.6% of squares. Always guessing the more common answer gets 59.0%. The information is there, laid out plainly enough for a linear probe to find, although nobody asked for it.</p>
+        <p>The same test for “is the side to move ahead in material?” found nothing: 89.3%, exactly what guessing gets. A probe only finds what is stored in a simple form, so this does not prove the model is unaware of material. It does show that the method can come back empty.</p>
+      </section>
+
+      <section id="params">
+        <h3>Where 7.7 million numbers live</h3>
+        <p>Everything the model knows is 7,727,041 numbers, each nudged into place by training. For scale, that is small enough to download with this page and run in a browser tab.</p>
+        <figure class="wide">
+    <div class="band" role="img" aria-label="Token embedding 34.6 percent, six transformer blocks 61.3 percent, board features 3.5 percent, everything else 0.7 percent">
+      <span class="tk" style="flex:2670848">Token embedding</span><span class="bl" style="flex:788992">Block 1</span><span class="bl" style="flex:788992">2</span><span class="bl" style="flex:788992">3</span><span class="bl" style="flex:788992">4</span><span class="bl" style="flex:788992">5</span><span class="bl" style="flex:788992">6</span><span class="bf" style="flex:270336"></span><span class="ot" style="flex:51905"></span>
+    </div>
+          <figcaption><span><i class="tk"></i>Token embedding, 2,670,848</span> <span><i class="bl"></i>Six blocks, 4,733,952</span> <span><i class="bf"></i>Board features, 270,336</span> <span><i class="ot"></i>Positions, final norm and head bias, 51,905.</span> Widths are true to scale.</figcaption>
+        </figure>
+        <p>A third of it is the vocabulary: one 256-number vector for every move. The same table is used twice, once to read moves in and once, turned around, to read the answer out. The six blocks take most of the rest, at 788,992 numbers each, and two-thirds of every block is its MLP.</p>
+        <figure class="wide">
+      <svg class="blockmap widemap" viewBox="0 0 1060 262" role="img" aria-label="Query, key, value and output projections, each 256 by 256, then the MLP: 256 to 1024 and 1024 back to 256">
+        <g class="at"><rect x="0" y="98" width="60" height="60"/><rect x="68" y="98" width="60" height="60"/><rect x="136" y="98" width="60" height="60"/><rect x="318" y="98" width="60" height="60"/></g>
+        <g class="ml"><rect x="494" y="8" width="60" height="240"/><rect x="668" y="98" width="240" height="60"/></g>
+        <g class="wire"><path d="M200 128h28M288 128h26M382 128h28M450 128h40M558 128h22M640 128h24M912 128h28"/></g>
+        <g class="tx"><text x="30" y="133">query</text><text x="98" y="133">key</text><text x="166" y="133">value</text><text x="348" y="133">output</text><text x="524" y="124">256 to</text><text x="524" y="142">1024</text><text x="788" y="133">1024 to 256</text></g>
+        <g class="tl"><text x="258" y="124">8-head</text><text x="258" y="141">attention</text><text x="430" y="133">add</text><text x="610" y="133">GELU</text><text x="962" y="133">add</text></g>
+      </svg>
+      <svg class="blockmap tallmap" viewBox="0 0 400 440" role="img" aria-label="Query, key, value and output projections, each 256 by 256, then the MLP: 256 to 1024 and 1024 back to 256">
+        <g class="at"><rect x="0" y="10" width="60" height="60"/><rect x="66" y="10" width="60" height="60"/><rect x="132" y="10" width="60" height="60"/><rect x="292" y="10" width="60" height="60"/></g>
+        <g class="ml"><rect x="0" y="180" width="60" height="240"/><rect x="152" y="270" width="240" height="60"/></g>
+        <g class="wire"><path d="M196 40h14M274 40h14M322 74v44H200M150 118H30v58M64 300h16M132 300h16"/></g>
+        <g class="tx"><text x="30" y="45">query</text><text x="96" y="45">key</text><text x="162" y="45">value</text><text x="322" y="45">output</text><text x="30" y="296">256 to</text><text x="30" y="314">1024</text><text x="272" y="305">1024 to 256</text></g>
+        <g class="tl"><text x="242" y="36">8-head</text><text x="242" y="53">attention</text><text x="175" y="123">add</text><text x="106" y="305">GELU</text></g>
+      </svg>
+          <figcaption>One block. Every rectangle is a weight matrix drawn at the same scale. The MLP stretches each move’s 256 numbers to 1,024 and folds them back.</figcaption>
+        </figure>
+      </section>
+
+      <section id="failed">
+        <h3>What did not work</h3>
+        <p>The model predicts what strong players tend to do. It does not calculate. Expect sensible openings, reasonable plans, and then a blunder that any search engine would have caught. In held-out games its first choice, before any legality filter, is the move actually played 45.6% of the time.</p>
+        <p>We tried to push it further with reinforcement learning, using Stockfish to reward better moves. After 3,000 steps a careful paired test showed no gain. A second run on harder positions showed none either, and neither did training it to copy Stockfish’s evaluations. An early result that looked like progress turned out to be a measuring mistake, and was withdrawn.</p>
+        <p>The full record, including that mistake, is in the <a href="https://github.com/fanbyprinciple/little-chess-transformer/blob/main/CHANGES.md">change log</a>.</p>
+      </section>
+
+      <section id="yours">
+        <h3>Train your own</h3>
+        <p>The project began as Andrej Karpathy’s <cite><a href="https://www.youtube.com/watch?v=kCc8FmEb1nY">Let’s build GPT</a></cite>, with Shakespeare swapped for chess. The training notebook runs on a free Colab GPU, writes two files, and this page will play whatever you put in them. The forward pass is a few hundred lines of plain JavaScript with no machine-learning library, which makes it a good place to see that there is no magic in it.</p>
+        <p>Everything is in <a href="https://github.com/fanbyprinciple/little-chess-transformer">the repository</a>, and the games are published as a <a href="https://www.kaggle.com/datasets/fanbyprinciple/tiny-lichess">Kaggle dataset</a>. The probe and logit-lens experiments are in <code>Chess_GPT_Insight.ipynb</code>.</p>
+        <p class="credit">Board drawn with <a href="https://threejs.org">three.js</a>, motion by <a href="https://gsap.com">GSAP</a>, rules by <a href="https://github.com/jhlywa/chess.js">chess.js</a>.</p>
+      </section>
+    </div>
+  </article>
 </main>
-
-<script type="module">
-import { Chess } from './vendor/chess.js';
-import { loadModel, rankMoves, pickMove } from './gpt.js';
-import { gameFeatures } from './features.js';
-
-const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
-const NAME = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
-const $ = id => document.getElementById(id);
-
-// Plain-English reading of one move, so each token in the live tape explains itself.
-function sanGloss(m) {
-  const side = m.color === 'w' ? 'White' : 'Black';
-  if (m.flags.includes('k')) return `${side} castles kingside`;
-  if (m.flags.includes('q')) return `${side} castles queenside`;
-  let s = `${side} ${NAME[m.piece]} ${m.from}→${m.to}`;
-  if (m.captured) s += `, takes ${NAME[m.captured]}`;
-  if (m.promotion) s += `, promotes to ${NAME[m.promotion]}`;
-  if (m.san.includes('#')) s += ' — checkmate';
-  else if (m.san.includes('+')) s += ' — check';
-  return s;
-}
-
-function tokEl(cls, san, gloss, id) {
-  const d = document.createElement('div'); d.className = 'tok ' + cls;
-  const top = document.createElement('div');
-  const s = document.createElement('span'); s.className = 'san'; s.textContent = san; top.append(s);
-  if (id != null) { const b = document.createElement('span'); b.className = 'id'; b.textContent = '#' + id; top.append(b); }
-  d.append(top);
-  if (gloss) { const g = document.createElement('span'); g.className = 'gloss'; g.textContent = gloss; d.append(g); }
-  d.title = gloss ? `token${id != null ? ' #' + id : ''}: ${san} = ${gloss}` : san;
-  return d;
-}
-
-// The exact sequence the model is reading: <s> then one token per move played.
-function renderTape() {
-  const tape = $('tape'); if (!tape) return;
-  const kids = [tokEl('sys', '<s>', 'start of game — the model begins here', model ? model.START : null)];
-  for (const m of game.history({ verbose: true })) {
-    const id = model && model.stoi.has(m.san) ? model.stoi.get(m.san) : null;
-    kids.push(tokEl(m.color === human ? 'you' : 'gpt', m.san, sanGloss(m), id));
-  }
-  tape.replaceChildren(...kids);
-  tape.scrollTop = tape.scrollHeight;
-}
-
-let model = null;
-let game = new Chess();
-let human = 'w';
-let selected = null;      // square the human has picked up
-let pendingPromo = null;  // { from, to } waiting for a piece choice
-let thinking = false;
-let lastThought = null;   // { ranked, played } for the model's latest move
-
-// the model's opinion of the current position (a v2 model is also shown the board before every move)
-const think = () => rankMoves(model, game.history(), game.moves(), model.version === 2 ? gameFeatures(game) : null);
-
-// github.io/<repo>/ -> link the footer to github.com/<user>/<repo>
-if (location.hostname.endsWith('.github.io')) {
-  const user = location.hostname.split('.')[0], repo = location.pathname.split('/')[1];
-  if (repo) $('repoLink').href = `https://github.com/${user}/${repo}`;
-}
-
-function setStatus(text, sub = '') {
-  $('status').textContent = text;
-  if (sub) { const s = document.createElement('small'); s.textContent = sub; $('status').append(s); }
-}
-
-function describeState() {
-  if (!model) return;
-  if (game.isCheckmate()) return setStatus(game.turn() === human ? 'Checkmate. Chess GPT wins.' : 'Checkmate. You win!', 'Press New game to play again.');
-  if (game.isStalemate()) return setStatus('Draw by stalemate.');
-  if (game.isThreefoldRepetition()) return setStatus('Draw by repetition.');
-  if (game.isInsufficientMaterial()) return setStatus('Draw: not enough material to mate.');
-  if (game.isDraw()) return setStatus('Draw (50-move rule).');
-  if (thinking) return setStatus('Chess GPT is thinking…');
-  if (game.turn() === human) return setStatus(game.inCheck() ? 'You are in check. Your move.' : 'Your move.', 'Click a piece, then click where it should go.');
-}
-
-function squares() { // in display order: top-left first; flipped when you play Black
-  const files = 'abcdefgh'.split(''), ranks = [8, 7, 6, 5, 4, 3, 2, 1];
-  const fs = human === 'w' ? files : [...files].reverse(), rs = human === 'w' ? ranks : [...ranks].reverse();
-  return rs.flatMap(r => fs.map(f => f + r));
-}
-
-function render() {
-  const board = $('board');
-  const hist = game.history({ verbose: true });
-  const last = hist[hist.length - 1];
-  const targets = selected ? game.moves({ square: selected, verbose: true }).map(m => m.to) : [];
-  const turn = game.turn();
-  let kingInCheck = null;
-  if (game.inCheck()) for (const row of game.board()) for (const p of row) if (p && p.type === 'k' && p.color === turn) kingInCheck = p.square;
-
-  const order = squares();
-  board.replaceChildren(...order.map((sq, i) => {
-    const file = sq.charCodeAt(0) - 97, rank = Number(sq[1]);
-    const piece = game.get(sq);
-    const el = document.createElement('button');
-    el.className = 'sq ' + ((file + rank) % 2 ? 'dark' : 'light');
-    el.dataset.sq = sq;
-    if (last && (sq === last.from || sq === last.to)) el.classList.add('last');
-    if (sq === selected) el.classList.add('sel');
-    if (sq === kingInCheck) el.classList.add('check');
-    if (targets.includes(sq)) el.classList.add('target', ...(piece ? ['occupied'] : []));
-    el.setAttribute('aria-label', sq + (piece ? ` ${piece.color === 'w' ? 'white' : 'black'} ${NAME[piece.type]}` : ' empty'));
-    if (piece) {
-      const s = document.createElement('span');
-      s.className = 'piece ' + piece.color;
-      s.textContent = GLYPH[piece.type] + '︎'; // FE0E: draw as text, never as an emoji
-      el.append(s);
-    }
-    if (i % 8 === 0) { const c = document.createElement('span'); c.className = 'coord rank'; c.textContent = rank; el.append(c); }
-    if (i >= 56) { const c = document.createElement('span'); c.className = 'coord file'; c.textContent = sq[0]; el.append(c); }
-    return el;
-  }));
-
-  const sans = game.history();
-  $('noMoves').hidden = sans.length > 0;
-  $('moves').replaceChildren(...sans.flatMap((mv, i) => {
-    const li = document.createElement('li'); li.textContent = mv;
-    if (i % 2) return [li];
-    const n = document.createElement('li'); n.className = 'n'; n.textContent = (i / 2 + 1) + '.';
-    return [n, li];
-  }));
-  $('moves').scrollTop = $('moves').scrollHeight;
-  $('undo').disabled = thinking || !model || sans.length === 0;
-  $('promo').classList.toggle('open', !!pendingPromo);
-  renderTape();
-  describeState();
-}
-
-function showRanked(listEl, ranked, played) {
-  listEl.replaceChildren(...ranked.slice(0, 5).map(r => {
-    const li = document.createElement('li');
-    const mv = document.createElement('span'); mv.className = 'mv' + (r.move === played ? ' played' : ''); mv.textContent = r.move;
-    const track = document.createElement('span'); track.className = 'track';
-    const fill = document.createElement('span'); fill.className = 'fill'; fill.style.display = 'block'; fill.style.width = (r.p * 100).toFixed(1) + '%';
-    track.append(fill);
-    const pct = document.createElement('span'); pct.className = 'pct'; pct.textContent = (r.p * 100).toFixed(r.p < 0.1 ? 1 : 0) + '%';
-    li.append(mv, track, pct);
-    return li;
-  }));
-}
-
-function showThought() {
-  if (!lastThought) { $('cands').replaceChildren(); $('candHint').hidden = false; $('candTitle').textContent = 'What it was thinking'; return; }
-  const { ranked, played } = lastThought;
-  $('candTitle').textContent = `What it was thinking (it played ${played})`;
-  $('candHint').hidden = true;
-  showRanked($('cands'), ranked, played);
-}
-
-function showGuess() {
-  const on = $('showHints').checked && model && !thinking && !game.isGameOver() && game.turn() === human;
-  if (!on) return $('guess').replaceChildren();
-  showRanked($('guess'), think(), null);
-}
-
-function modelMove() {
-  if (!model || game.isGameOver() || game.turn() === human) return;
-  thinking = true; render(); showGuess();
-  setTimeout(() => { // let the browser paint "thinking…" before the number crunching
-    const ranked = think();
-    const played = pickMove(ranked, Number($('temp').value));
-    game.move(played);
-    lastThought = { ranked, played };
-    thinking = false;
-    showThought(); render(); showGuess();
-  }, 40);
-}
-
-function humanMove(from, to, promotion) {
-  game.move({ from, to, promotion });
-  selected = null; pendingPromo = null;
-  render();
-  modelMove();
-}
-
-$('board').addEventListener('click', e => {
-  const el = e.target.closest('.sq');
-  if (!el || !model || thinking || game.isGameOver() || game.turn() !== human) return;
-  const sq = el.dataset.sq, piece = game.get(sq);
-  pendingPromo = null;
-  if (selected) {
-    const options = game.moves({ square: selected, verbose: true }).filter(m => m.to === sq);
-    if (options.length === 1) return humanMove(selected, sq);
-    if (options.length > 1) { pendingPromo = { from: selected, to: sq }; return render(); } // a promotion: ask which piece
-  }
-  selected = piece && piece.color === human && sq !== selected ? sq : null;
-  render();
-});
-
-$('promo').addEventListener('click', e => {
-  const p = e.target.dataset.p;
-  if (p && pendingPromo) humanMove(pendingPromo.from, pendingPromo.to, p);
-});
-
-function newGame() {
-  game = new Chess(); selected = null; pendingPromo = null; lastThought = null; thinking = false;
-  showThought(); render(); showGuess(); modelMove();
-}
-
-$('new').addEventListener('click', newGame);
-for (const [id, color] of [['asWhite', 'w'], ['asBlack', 'b']]) $(id).addEventListener('click', () => {
-  human = color;
-  $('asWhite').setAttribute('aria-pressed', String(color === 'w'));
-  $('asBlack').setAttribute('aria-pressed', String(color === 'b'));
-  newGame();
-});
-$('undo').addEventListener('click', () => {
-  if (thinking) return;
-  game.undo();                                  // its reply (or your move, if the game ended on it)
-  if (game.turn() !== human) game.undo();       // ... and your move
-  selected = null; pendingPromo = null; lastThought = null;
-  showThought(); render(); showGuess(); modelMove();
-});
-$('showHints').addEventListener('change', showGuess);
-function tempHint() {
-  const t = Number($('temp').value);
-  $('tempHint').textContent = t === 0 ? 'Always plays its favourite move: the same game every time.'
-    : t < 0.7 ? 'Mostly its favourite moves, with some variety.'
-    : t < 1.05 ? 'Plays each move as often as it believes strong players do.'
-    : 'Happy to try moves it finds unlikely. Expect chaos.';
-}
-$('temp').addEventListener('input', tempHint);
-tempHint();
-
-render();
-try {
-  model = await loadModel('./model', f => { $('progress').value = f; });
-  window.chessgpt = { model, get game() { return game; } }; // handy in the console
-  render(); showGuess(); modelMove();
-} catch (err) {
-  setStatus('Could not load the model.', String(err.message || err));
-}
-</script>
+<script src="./vendor/gsap.min.js"></script>
+<script src="./vendor/CustomEase.min.js"></script>
+<script src="./vendor/ScrollTrigger.min.js"></script>
+<script type="module" src="./app.js"></script>
 </body>
 </html>
