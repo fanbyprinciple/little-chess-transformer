@@ -36,21 +36,7 @@ You can pause it, step through it, or take over and play against it. Nothing is 
 
 ## How it works
 
-```mermaid
-flowchart LR
-  subgraph Training["Training (Colab or a local GPU)"]
-    lichess["Lichess Elite Database"] --> nb["Chess_GPT_v2.ipynb"]
-  end
-  nb -->|"model.json + model.bin"| worker
-  subgraph Browser["The page (static files)"]
-    app["app.js: game, score, table"] -->|"moves so far"| worker["worker.js"]
-    worker --> feat["features.js: board to 66 numbers"]
-    feat --> gpt["gpt.js: 6 blocks, 8 heads"]
-    gpt -->|"move probabilities, attention, per-block guesses"| app
-    rules["chess.js: legal moves"] --> app
-    app --> stage["stage.js: 3D board (three.js + GSAP)"]
-  end
-```
+![Architecture. A notebook trains on Lichess games and exports model.json and model.bin. In the browser, app.js sends the moves so far to worker.js, which uses features.js and gpt.js and returns probabilities, attention and each block's guess. chess.js supplies the legal moves and stage.js draws the 3D board.](assets/architecture.png)
 
 - **Tokens.** Each move in standard notation (`e4`, `Nf3`, `O-O`, `Qxf7#`) is one token. The vocabulary
   is 10,433 tokens, and a game is `<s> e4 e5 Nf3 ...`.
